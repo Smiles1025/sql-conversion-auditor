@@ -1,0 +1,44 @@
+name: Run SQL Conversion Auditor
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:  # Lets you click "Run workflow" manually in GitHub
+
+permissions:
+  contents: write  # Needed if you want it to auto-commit AUDIT_REPORT.md
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run auditor.py
+        env:
+          # Optional: add OPENAI_API_KEY in Repo Settings > Secrets > Actions
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python auditor.py
+
+      - name: Upload AUDIT_REPORT.md artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-report
+          path: AUDIT_REPORT.md
+
+      - name: Commit updated AUDIT_REPORT.md (optional)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AUDIT_REPORT.md
+          git diff --staged --quiet || git commit -m "chore: update AUDIT_REPORT.md via GitHub Actions"
+          git push
