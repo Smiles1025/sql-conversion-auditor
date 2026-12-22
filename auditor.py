@@ -1,14 +1,38 @@
 import re
+import logging
 import sqlglot
 from sqlglot import exp
+
+logger = logging.getLogger(__name__)
 
 
 def analyze_sql_ast(sql: str, dialect: str = "tsql") -> dict:
     """
     Deterministic SQL AST analysis using sqlglot.
     Inspects syntax tree nodes directly to avoid comment/substring false positives.
+    
+    Args:
+        sql: SQL script to analyze
+        dialect: SQL dialect (default: "tsql" for T-SQL/SQL Server)
+        
+    Returns:
+        Dictionary containing AST analysis, risks, and recommendations.
+        On parse error, returns a dict with 'error' field set.
     """
-    parsed = sqlglot.parse_one(sql, read=dialect)
+    logger.debug(f"Parsing SQL with dialect={dialect}, script_length={len(sql)}")
+    
+    try:
+        parsed = sqlglot.parse_one(sql, read=dialect)
+    except Exception as e:
+        logger.error(f"Failed to parse SQL: {str(e)}")
+        return {
+            "error": f"Failed to parse SQL: {str(e)}",
+            "dialect": dialect,
+            "target_table": None,
+            "source_tables": [],
+            "where_clauses": [],
+            "deterministic_risks": [],
+        }
 
     # 1. Target table (for INSERT statements)
     target = None
@@ -48,6 +72,8 @@ def analyze_sql_ast(sql: str, dialect: str = "tsql") -> dict:
                 "duplicate/skipped rows during active payroll runs."
             ),
         })
+        logger.warning("NOLOCK table hint detected")
+
 
     # 4. [HIGH] LEFT JOIN silently converted to INNER JOIN by a WHERE filter on the right table
     left_joined_refs = set()
@@ -85,6 +111,8 @@ def analyze_sql_ast(sql: str, dialect: str = "tsql") -> dict:
                     "with no matching pay history must be preserved."
                 ),
             })
+            logger.warning(f"LEFT JOIN logic risk detected on table(s): {refs_display}")
+
 
     # 5. [MEDIUM] Hardcoded tax codes or statutory wage-base caps inside SQL literals
     tax_code_pattern = re.compile(r"\b(FICA|FICA_SS|FIT|FUTA|SUTA|MED|SS)\b", re.IGNORECASE)
@@ -109,7 +137,10 @@ def analyze_sql_ast(sql: str, dialect: str = "tsql") -> dict:
                 "mapping/config table and confirm the current year's statutory limit with Tax."
             ),
         })
+        logger.warning(f"Tax compliance risk: hardcoded values detected: {found_str}")
 
+    logger.info(f"Analysis complete. Detected {len(risks)} risk(s).")
+    
     return {
         "dialect": dialect,
         "target_table": target,

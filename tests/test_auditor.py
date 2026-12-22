@@ -30,3 +30,12 @@ def test_ss_substring_in_address_is_not_flagged():
     """
     facts = analyze_sql_ast(sql)
     assert not any(r["category"] == "Tax Compliance" for r in facts["deterministic_risks"])
+
+
+def test_malformed_sql_returns_error():
+    sql = "SELECT * FROM WHERE invalid"
+    facts = analyze_sql_ast(sql)
+    assert "error" in facts
+    assert facts["deterministic_risks"] == []
+    assert facts["source_tables"] == []
+
